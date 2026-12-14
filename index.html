@@ -78,7 +78,12 @@
   <main class="max-w-[1600px] mx-auto px-6 py-6">
     <section id="view-executive" class="view active">
       <div id="exec-insights" class="insights-banner card p-5 mb-4 text-sm leading-relaxed"></div>
-      <div id="exec-kpis" class="grid grid-cols-5 gap-3 mb-4"></div>
+
+      <!-- 7 KPI cards in 2 rows: 4 + 3 -->
+      <div id="exec-kpis-row1" class="grid grid-cols-4 gap-3 mb-3"></div>
+      <div id="exec-kpis-row2" class="grid grid-cols-3 gap-3 mb-4"></div>
+
+      <!-- Daily + Residency -->
       <div class="grid grid-cols-3 gap-3 mb-4">
         <div class="card p-4 col-span-2">
           <div class="text-[10px] uppercase tracking-widest text-muted mb-2">Daily Revenue vs. Target Pacing</div>
@@ -89,8 +94,22 @@
           <div id="chart-residency" style="height:300px"></div>
         </div>
       </div>
+
+      <!-- Store Mix + Tier Mix (new % mix donuts) -->
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="card p-4">
+          <div class="text-[10px] uppercase tracking-widest text-muted mb-2">% Mix by Store <span class="normal-case italic font-light">(click to filter)</span></div>
+          <div id="chart-store-mix" style="height:280px"></div>
+        </div>
+        <div class="card p-4">
+          <div class="text-[10px] uppercase tracking-widest text-muted mb-2">% Mix by Client Tier <span class="normal-case italic font-light">(click to filter)</span></div>
+          <div id="chart-tier-mix" style="height:280px"></div>
+        </div>
+      </div>
+
+      <!-- Universe bar (with % mix labels) -->
       <div class="card p-4">
-        <div class="text-[10px] uppercase tracking-widest text-muted mb-2">Product Universe Performance</div>
+        <div class="text-[10px] uppercase tracking-widest text-muted mb-2">Product Universe Performance &amp; % Mix</div>
         <div id="chart-universe" style="height:280px"></div>
       </div>
     </section>
