@@ -2,6 +2,9 @@
 
 A Power BI–style interactive dashboard for luxury retail, built on static HTML + Tailwind CDN + ECharts CDN. Runs natively on GitHub Pages with zero backend.
 
+## Live Demo
+https://hollyiong.github.io/luxury-dashboard/
+
 ## Live features
 - **Slicers**: Boutique, Date Range, Product Universe, Client Tier + "Clear All Slicers"
 - **Cross-filtering**: click a donut slice, bar, or table row to filter everything else
