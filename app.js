@@ -675,8 +675,9 @@ async function init() {
     const r = await fetch('data.json');
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     DATA = await r.json();
-state.filters.dateStart = DATA.meta.date_range.start;
-state.filters.dateEnd = DATA.meta.date_range.end;
+const defaultRange = DATA.meta.default_range || DATA.meta.date_range;
+state.filters.dateStart = defaultRange.start;
+state.filters.dateEnd = defaultRange.end;
     renderViewTabs();
     bindEvents();
     renderAll();
