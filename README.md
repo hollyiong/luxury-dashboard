@@ -1,5 +1,7 @@
 # Maison Lumière — Executive Intelligence Dashboard
 
+This executive intelligence dashboard solves the challenge of fragmented, slow retail reporting by centralizing real-time sales pacing, client behavior, and advisor performance into a single interactive view.
+
 A Power BI–style interactive dashboard for luxury retail, built on static HTML + Tailwind CDN + ECharts CDN. Runs natively on GitHub Pages with zero backend.
 
 ## Live Demo
