@@ -41,14 +41,14 @@ window.addEventListener('resize', () => Object.values(CHARTS).forEach(c => c.res
 const axisStyle = {
   axisLine: { lineStyle: { color: BORDER } },
   axisTick: { show: false },
-  axisLabel: { color: MUTED, fontSize: 10, fontFamily: 'Inter' },
+  axisLabel: { color: MUTED, fontSize: 10, fontFamily: 'er' },
   splitLine: { lineStyle: { color: BORDER, type: 'dashed' } },
 };
 const tooltipStyle = {
   backgroundColor: '#FFFFFF',
   borderColor: GOLD,
   borderWidth: 1,
-  textStyle: { color: INK, fontFamily: 'Inter', fontSize: 11 },
+  textStyle: { color: INK, fontFamily: 'er', fontSize: 11 },
   extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-radius: 0;',
 };
 
@@ -139,7 +139,7 @@ function sparklineSVG(values, color = GOLD) {
     `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)}`
   ).join(' ');
   return `<svg class="w-full h-6" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-    <polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+    <polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" pos="${pts}" />
   </svg>`;
 }
 
@@ -270,7 +270,7 @@ function renderInsights() {
     <span class="font-semibold">${topB[0]} is pacing ${pace >= 0 ? '+' : ''}${pace.toFixed(1)}% ${paceWord} target</span>,
     driven by <span class="delta-pos">${topT[0]}</span> clients
     and <strong>${topU[0]}</strong> (${(topU[1] / kpi.sales * 100).toFixed(1)}% of revenue).
-    Net sales reached <strong>${fmtMoney(kpi.sales)}</strong> across ${fmtInt(kpi.tx)} transactions,
+    Net sales reached <strong>${fmtMoney(kpi.sales)}</strong> across ${fmt(kpi.tx)} transactions,
     with <span class="${paceClass}">${fmtPct(kpi.targetPct - 100)}</span> vs. target.
   `;
 }
@@ -366,11 +366,11 @@ function renderResidencyChart() {
   c.setOption({
     tooltip: { trigger: 'item', ...tooltipStyle,
       formatter: (p) => `<b>${p.name}</b><br/>${fmtMoney(p.value)}<br/>${p.percent}%` },
-    legend: { bottom: 0, textStyle: { color: INK, fontSize: 11, fontFamily: 'Inter' } },
+    legend: { bottom: 0, textStyle: { color: INK, fontSize: 11, fontFamily: 'er' } },
     series: [{
       type: 'pie', radius: ['42%', '68%'], center: ['50%', '45%'],
       data,
-      label: { formatter: '{b}\n{d}%', fontSize: 11, color: INK, fontFamily: 'Inter' },
+      label: { formatter: '{b}\n{d}%', fontSize: 11, color: INK, fontFamily: 'er' },
       itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
       color: [GOLD, INK, '#C9B98F'],
     }],
@@ -394,7 +394,7 @@ function renderUniverseChart() {
   const data = Object.entries(byU).sort((a, b) => a[1] - b[1]);
 
   c.setOption({
-    tooltip: { trigger: 'axis', ...tooltipStyle, axisPointer: { type: 'shadow' },
+    tooltip: { trigger: 'axis', ...tooltipStyle, axisPoer: { type: 'shadow' },
       formatter: (p) => `<b>${p[0].name}</b><br/>${fmtMoney(p[0].value)}` },
     grid: { left: 140, right: 60, top: 10, bottom: 20 },
     xAxis: { type: 'value', ...axisStyle, axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
@@ -406,7 +406,7 @@ function renderUniverseChart() {
       })),
       barMaxWidth: 24,
       label: { show: true, position: 'right', formatter: p => fmtMoney(p.value),
-               color: INK, fontSize: 11, fontFamily: 'Inter' },
+               color: INK, fontSize: 11, fontFamily: 'er' },
     }],
     animationDuration: 600,
   }, true);
@@ -425,7 +425,7 @@ function renderFunnelChart() {
   const cl = getClienteling();
   const stages = [
     { name: 'Outreach Sent',    value: cl.reduce((s, r) => s + r.out, 0), color: GOLD },
-    { name: 'Appointments',     value: cl.reduce((s, r) => s + r.bk, 0),  color: '#C9A85C' },
+    { name: 'Appoments',     value: cl.reduce((s, r) => s + r.bk, 0),  color: '#C9A85C' },
     { name: 'Completed',        value: cl.reduce((s, r) => s + r.cm, 0),  color: '#8F7A4A' },
     { name: 'Converted',        value: cl.reduce((s, r) => s + r.cv, 0),  color: INK },
   ];
@@ -437,7 +437,7 @@ function renderFunnelChart() {
       width: '80%', minSize: '30%', maxSize: '100%',
       sort: 'descending', gap: 4,
       label: { show: true, position: 'inside', fontSize: 11, color: '#FFFFFF',
-               fontFamily: 'Inter', formatter: p => `${p.name}\n${p.value}` },
+               fontFamily: 'er', formatter: p => `${p.name}\n${p.value}` },
       data: stages.map(s => ({ name: s.name, value: s.value, itemStyle: { color: s.color } })),
     }],
     animationDuration: 600,
@@ -454,7 +454,7 @@ function renderChannelChart() {
   const data = Object.entries(byCh).sort((a, b) => b[1] - a[1]);
 
   c.setOption({
-    tooltip: { trigger: 'axis', ...tooltipStyle, axisPointer: { type: 'shadow' },
+    tooltip: { trigger: 'axis', ...tooltipStyle, axisPoer: { type: 'shadow' },
       formatter: (p) => `<b>${p[0].name}</b><br/>${fmtMoney(p[0].value)}` },
     grid: { left: 140, right: 60, top: 10, bottom: 20 },
     xAxis: { type: 'value', ...axisStyle, axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
@@ -463,7 +463,7 @@ function renderChannelChart() {
       type: 'bar', data: data.map(d => d[1]), barMaxWidth: 24,
       itemStyle: { color: GOLD },
       label: { show: true, position: 'right', formatter: p => fmtMoney(p.value),
-               color: INK, fontSize: 11, fontFamily: 'Inter' },
+               color: INK, fontSize: 11, fontFamily: 'er' },
     }],
     animationDuration: 600,
   }, true);
@@ -498,7 +498,7 @@ function renderCALeaderboard() {
   let html = '<table><thead><tr><th>Advisor</th><th>Boutique</th><th>Transactions</th><th>Revenue</th><th>ATV</th><th>UPT</th><th>VIC Rate</th></tr></thead><tbody>';
   data.forEach(d => {
     const active = state.cross.advisor === d.name;
-    html += `<tr class="cursor-pointer" onclick="toggleAdvisor('${d.name}')" style="${active ? 'background:#FAF8F5;' : ''}">
+    html += `<tr class="cursor-poer" onclick="toggleAdvisor('${d.name}')" style="${active ? 'background:#FAF8F5;' : ''}">
       <td class="font-medium">${d.name}${active ? ' <span class="text-gold">●</span>' : ''}</td>
       <td>${d.boutique}</td>
       <td class="tabular">${fmtInt(d.tx)}</td>
@@ -675,8 +675,8 @@ async function init() {
     const r = await fetch('data.json');
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     DATA = await r.json();
-    state.filters.dateStart = DATA.meta.date_range.start;
-    state.filters.dateEnd = DATA.meta.date_range.end;
+state.filters.dateStart = DATA.meta.date_range.start;
+state.filters.dateEnd = DATA.meta.date_range.end;
     renderViewTabs();
     bindEvents();
     renderAll();
