@@ -1,6 +1,6 @@
 /* ============================================================
    Maison Lumière · Executive Intelligence
-   Client-side deterministic data generator (2024-01-01 → 2026-12-15)
+   Client-side deterministic generator + footfall + period filter
    + Power BI-style cross-filtering + ECharts visuals
    ============================================================ */
 
@@ -15,13 +15,15 @@ let DATA = null;
 const CHARTS = {};
 const state = {
   view: 'executive',
+  period: 'Last 30D',       // Yesterday | WTD | MTD | QTD | YTD | Last 7D | Last 30D | All Time
+  reportDate: null,          // 'YYYY-MM-DD' — anchor for period computation
   filters: { boutiques: [], universes: [], tiers: [], dateStart: null, dateEnd: null },
   cross:   { residency: null, universe: null, advisor: null, day: null },
   explorer:{ search: '', sortKey: 'd', sortDir: 'desc', page: 1, pageSize: 15 },
 };
 
 /* ============================================================
-   DETERMINISTIC PRNG + GENERATOR
+   DETERMINISTIC PRNG + GENERATOR (adds footfall)
    ============================================================ */
 function mulberry32(seed) {
   return function () {
@@ -72,7 +74,7 @@ function generateData() {
     'Accessories':        [3000, 18000],
   };
   const TIER_MULT = { 'VVIC': 1.8, 'VIC': 1.3, 'Repeat': 1.0, 'New-to-Brand': 0.7 };
-  const WD_MULT   = [0.75, 0.75, 0.85, 0.95, 1.15, 1.35, 1.20]; // Sun=0…Sat=6
+  const WD_MULT   = [0.75, 0.75, 0.85, 0.95, 1.15, 1.35, 1.20];
   const MO_MULT   = [0, 1.00, 1.15, 0.95, 0.95, 1.00, 0.90, 0.90, 0.90, 0.95, 1.00, 1.05, 1.40];
   const YR_MULT   = { 2024: 0.88, 2025: 1.00, 2026: 1.12 };
   const BASE_RATE = 1.3;
@@ -91,6 +93,7 @@ function generateData() {
   const END   = new Date('2026-12-15T00:00:00Z');
   const transactions = [];
   const clienteling  = [];
+  const traffic      = [];
   let txId = 1, clId = 1;
 
   const current = new Date(START);
@@ -126,6 +129,11 @@ function generateData() {
         });
       }
 
+      // Footfall: ~6-14 visitors per transaction → 7-14% conversion rate
+      const ffMultiplier = 6 + rand() * 8;
+      const footfall = Math.floor(n * ffMultiplier + 3 + rand() * 5);
+      traffic.push({ d, b: b.name, ff: footfall });
+
       const outreach  = 6 + Math.floor(rand() * 11);
       const bookedBase = Math.max(2, Math.floor(outreach / 3));
       const booked    = 2 + Math.floor(rand() * bookedBase);
@@ -156,6 +164,7 @@ function generateData() {
     },
     transactions,
     clienteling,
+    traffic,
   };
 }
 
@@ -169,6 +178,57 @@ const fmtMoney = (v) => {
 };
 const fmtPct = (v, d = 1) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`;
 const fmtInt = (v) => Math.round(v).toLocaleString();
+
+/* ============================================================
+   PERIOD LOGIC
+   ============================================================ */
+function getPeriodBounds(period, reportDate) {
+  const rd = new Date(reportDate + 'T00:00:00Z');
+  const iso = (dt) => dt.toISOString().slice(0, 10);
+  switch (period) {
+    case 'Yesterday': {
+      const d = new Date(rd); d.setUTCDate(d.getUTCDate() - 1);
+      return { start: iso(d), end: iso(d) };
+    }
+    case 'WTD': {
+      const d = new Date(rd);
+      const day = d.getUTCDay();
+      const diff = day === 0 ? 6 : day - 1;
+      d.setUTCDate(d.getUTCDate() - diff);
+      return { start: iso(d), end: iso(rd) };
+    }
+    case 'MTD': {
+      const d = new Date(Date.UTC(rd.getUTCFullYear(), rd.getUTCMonth(), 1));
+      return { start: iso(d), end: iso(rd) };
+    }
+    case 'QTD': {
+      const q = Math.floor(rd.getUTCMonth() / 3) * 3;
+      const d = new Date(Date.UTC(rd.getUTCFullYear(), q, 1));
+      return { start: iso(d), end: iso(rd) };
+    }
+    case 'YTD': {
+      const d = new Date(Date.UTC(rd.getUTCFullYear(), 0, 1));
+      return { start: iso(d), end: iso(rd) };
+    }
+    case 'Last 7D': {
+      const d = new Date(rd); d.setUTCDate(d.getUTCDate() - 6);
+      return { start: iso(d), end: iso(rd) };
+    }
+    case 'Last 30D': {
+      const d = new Date(rd); d.setUTCDate(d.getUTCDate() - 29);
+      return { start: iso(d), end: iso(rd) };
+    }
+    case 'All Time':
+    default:
+      return { start: DATA.meta.date_range.start, end: DATA.meta.date_range.end };
+  }
+}
+
+function applyPeriod() {
+  const b = getPeriodBounds(state.period, state.reportDate);
+  state.filters.dateStart = b.start;
+  state.filters.dateEnd = b.end;
+}
 
 /* ============================================================
    CHART HELPERS
@@ -215,6 +275,17 @@ function getRows(excludeCrossKey) {
   return rows;
 }
 
+function getTraffic(excludeCrossKey) {
+  let rows = DATA.traffic;
+  const f = state.filters;
+  if (f.boutiques.length) rows = rows.filter(r => f.boutiques.includes(r.b));
+  if (f.dateStart) rows = rows.filter(r => r.d >= f.dateStart);
+  if (f.dateEnd)   rows = rows.filter(r => r.d <= f.dateEnd);
+  const c = state.cross;
+  if (excludeCrossKey !== 'day' && c.day) rows = rows.filter(r => r.d === c.day);
+  return rows;
+}
+
 function getClienteling(excludeCrossKey) {
   let rows = DATA.clienteling;
   const f = state.filters;
@@ -228,35 +299,40 @@ function getClienteling(excludeCrossKey) {
 }
 
 /* ============================================================
-   DAILY SERIES
+   DAILY SERIES (adds ff and convRate)
    ============================================================ */
-function dailySeries(rows) {
+function dailySeries(rows, traffic) {
   const byDay = {};
+  const ensure = (d) => {
+    if (!byDay[d]) byDay[d] = { rev: 0, units: 0, tx: 0, fpUnits: 0, fpTotal: 0, vicRev: 0, ff: 0 };
+    return byDay[d];
+  };
   rows.forEach(r => {
-    if (!byDay[r.d]) byDay[r.d] = { rev: 0, units: 0, tx: 0, fpUnits: 0, fpTotal: 0, vicRev: 0 };
-    const d = byDay[r.d];
+    const d = ensure(r.d);
     d.rev += r.rev; d.units += r.q; d.tx += 1;
     if (r.fp) d.fpUnits += r.q;
     d.fpTotal += r.q;
     if (r.t === 'VVIC' || r.t === 'VIC') d.vicRev += r.rev;
   });
+  (traffic || []).forEach(t => { ensure(t.d).ff += t.ff; });
   const dates = Object.keys(byDay).sort();
   return dates.map(dt => {
     const d = byDay[dt];
     return {
-      date: dt, sales: d.rev, tx: d.tx, units: d.units,
+      date: dt, sales: d.rev, tx: d.tx, units: d.units, ff: d.ff,
       atv: d.tx ? d.rev / d.tx : 0,
       upt: d.tx ? d.units / d.tx : 0,
       vicShare: d.rev ? d.vicRev / d.rev * 100 : 0,
       fpRate: d.fpTotal ? d.fpUnits / d.fpTotal * 100 : 0,
+      convRate: d.ff ? (d.tx / d.ff) * 100 : 0,
     };
   });
 }
 
 /* ============================================================
-   KPI COMPUTATION
+   KPI COMPUTATION (adds footfall + conversion)
    ============================================================ */
-function computeKPI(rows) {
+function computeKPI(rows, traffic) {
   const sales  = rows.reduce((s, r) => s + r.rev, 0);
   const units  = rows.reduce((s, r) => s + r.q, 0);
   const tx     = rows.length;
@@ -264,6 +340,8 @@ function computeKPI(rows) {
   const vicRev = rows.filter(r => r.t === 'VVIC' || r.t === 'VIC').reduce((s, r) => s + r.rev, 0);
   const fpRate = units ? fpUnits / units * 100 : 0;
   const vicShare = sales ? vicRev / sales * 100 : 0;
+  const footfall = (traffic || []).reduce((s, t) => s + t.ff, 0);
+  const conversion = footfall ? (tx / footfall) * 100 : 0;
 
   const activeBoutiques = state.filters.boutiques.length
     ? DATA.meta.boutiques.filter(b => state.filters.boutiques.includes(b.name))
@@ -271,12 +349,12 @@ function computeKPI(rows) {
   const dailyTarget = activeBoutiques.reduce((s, b) => s + b.monthly_target / 30, 0);
   const startStr = state.filters.dateStart || DATA.meta.date_range.start;
   const endStr   = state.filters.dateEnd   || DATA.meta.date_range.end;
-  const days = Math.max(1, Math.floor((new Date(endStr) - new Date(startStr)) / 86400000) + 1);
+  const days = Math.max(1, Math.floor((new Date(endStr + 'T00:00:00Z') - new Date(startStr + 'T00:00:00Z')) / 86400000) + 1);
   const target = dailyTarget * days;
   const targetPct = target ? (sales / target * 100) : 0;
 
   return { sales, units, tx, atv: tx ? sales / tx : 0, upt: tx ? units / tx : 0,
-           fpRate, vicShare, target, targetPct };
+           fpRate, vicShare, footfall, conversion, target, targetPct };
 }
 
 /* ============================================================
@@ -296,21 +374,32 @@ function sparklineSVG(values, color = GOLD) {
 }
 
 /* ============================================================
-   SLICER BAR
+   SLICER BAR (adds Period + Report Date)
    ============================================================ */
 function renderSlicerBar() {
   const bar = document.getElementById('slicer-bar');
   if (!bar) return;
   bar.innerHTML = `
     <div class="flex items-center gap-2">
-      <span class="text-[10px] uppercase tracking-widest text-muted">Boutique</span>
-      <div id="sl-boutique" class="flex gap-1 flex-wrap"></div>
+      <span class="text-[10px] uppercase tracking-widest text-muted">Period</span>
+      <select id="sl-period" class="period-select">
+        <option value="Yesterday">Yesterday</option>
+        <option value="WTD">WTD</option>
+        <option value="MTD">MTD</option>
+        <option value="QTD">QTD</option>
+        <option value="YTD">YTD</option>
+        <option value="Last 7D">Last 7D</option>
+        <option value="Last 30D">Last 30D</option>
+        <option value="All Time">All Time</option>
+      </select>
     </div>
     <div class="flex items-center gap-2">
-      <span class="text-[10px] uppercase tracking-widest text-muted">Date</span>
-      <input id="sl-date-start" type="date" class="px-2 py-1 border border-line" />
-      <span class="text-muted">→</span>
-      <input id="sl-date-end" type="date" class="px-2 py-1 border border-line" />
+      <span class="text-[10px] uppercase tracking-widest text-muted">Report Date</span>
+      <input id="sl-report-date" type="date" class="text-xs border border-line px-2 py-1" />
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-[10px] uppercase tracking-widest text-muted">Boutique</span>
+      <div id="sl-boutique" class="flex gap-1 flex-wrap"></div>
     </div>
     <div class="flex items-center gap-2">
       <span class="text-[10px] uppercase tracking-widest text-muted">Universe</span>
@@ -343,16 +432,19 @@ function renderSlicerBar() {
   renderPills('sl-universe', DATA.meta.universes, state.filters.universes);
   renderPills('sl-tier',     DATA.meta.tiers, state.filters.tiers);
 
-  const startEl = document.getElementById('sl-date-start');
-  const endEl   = document.getElementById('sl-date-end');
-  startEl.value = state.filters.dateStart || DATA.meta.date_range.start;
-  endEl.value   = state.filters.dateEnd   || DATA.meta.date_range.end;
-  startEl.min = DATA.meta.date_range.start;
-  startEl.max = DATA.meta.date_range.end;
-  endEl.min   = DATA.meta.date_range.start;
-  endEl.max   = DATA.meta.date_range.end;
-  startEl.onchange = (e) => { state.filters.dateStart = e.target.value; renderAll(); };
-  endEl.onchange   = (e) => { state.filters.dateEnd   = e.target.value; renderAll(); };
+  const periodEl = document.getElementById('sl-period');
+  periodEl.value = state.period;
+  periodEl.onchange = (e) => { state.period = e.target.value; applyPeriod(); renderAll(); };
+
+  const reportEl = document.getElementById('sl-report-date');
+  reportEl.value = state.reportDate;
+  reportEl.min = DATA.meta.date_range.start;
+  reportEl.max = DATA.meta.date_range.end;
+  reportEl.onchange = (e) => {
+    state.reportDate = e.target.value;
+    applyPeriod();
+    renderAll();
+  };
 }
 
 /* ============================================================
@@ -387,15 +479,16 @@ function switchView(view) {
 }
 
 /* ============================================================
-   INSIGHTS BANNER
+   INSIGHTS BANNER (adds footfall + conversion)
    ============================================================ */
 function renderInsights() {
   const el = document.getElementById('exec-insights');
   if (!el) return;
   const rows = getRows();
+  const traffic = getTraffic();
   if (!rows.length) { el.textContent = 'No data for current filters.'; return; }
 
-  const kpi = computeKPI(rows);
+  const kpi = computeKPI(rows, traffic);
   const byBoutique = {};
   rows.forEach(r => byBoutique[r.b] = (byBoutique[r.b] || 0) + r.rev);
   const topB = Object.entries(byBoutique).sort((a, b) => b[1] - a[1])[0];
@@ -417,30 +510,35 @@ function renderInsights() {
     driven by <span class="delta-pos">${topT[0]}</span> clients
     and <strong>${topU[0]}</strong> (${(topU[1] / kpi.sales * 100).toFixed(1)}% of revenue).
     Net sales reached <strong>${fmtMoney(kpi.sales)}</strong> across ${fmtInt(kpi.tx)} transactions,
-    with <span class="${paceClass}">${fmtPct(kpi.targetPct - 100)}</span> vs. target.
+    with <strong>${fmtInt(kpi.footfall)}</strong> boutique visits and a conversion rate of
+    <strong>${kpi.conversion.toFixed(1)}%</strong> — pacing
+    <span class="${paceClass}">${fmtPct(kpi.targetPct - 100)}</span> vs. target.
   `;
 }
 
 /* ============================================================
-   KPI CARDS
+   KPI CARDS — 7 cards in 2 rows (4 + 3)
    ============================================================ */
 function renderKPIs() {
-  const el = document.getElementById('exec-kpis');
-  if (!el) return;
+  const row1El = document.getElementById('exec-kpis-row1');
+  const row2El = document.getElementById('exec-kpis-row2');
+  if (!row1El || !row2El) return;
   const rows = getRows();
-  const kpi = computeKPI(rows);
-  const daily = dailySeries(rows);
+  const traffic = getTraffic();
+  const kpi = computeKPI(rows, traffic);
+  const daily = dailySeries(rows, traffic);
 
   const cards = [
-    { label: 'Net Sales',            value: kpi.sales,     fmt: fmtMoney, spark: daily.map(d => d.sales),    delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
-    { label: 'Target Achievement',   value: kpi.targetPct, fmt: v => `${v.toFixed(1)}%`, spark: daily.map((_, i) => i), delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
-    { label: 'Avg Transaction Value', value: kpi.atv,      fmt: fmtMoney, spark: daily.map(d => d.atv),   delta: null, deltaLabel: '' },
-    { label: 'Units Per Transaction', value: kpi.upt,      fmt: v => v.toFixed(2), spark: daily.map(d => d.upt), delta: null, deltaLabel: '' },
-    { label: 'VIC Revenue Share',    value: kpi.vicShare,  fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.vicShare), delta: null, deltaLabel: '' },
-    { label: 'Full-Price Sell-Through', value: kpi.fpRate, fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.fpRate), delta: null, deltaLabel: '' },
+    { label: 'Net Sales',              value: kpi.sales,     fmt: fmtMoney, spark: daily.map(d => d.sales),    delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
+    { label: 'Footfall',               value: kpi.footfall,  fmt: fmtInt,   spark: daily.map(d => d.ff),       delta: null, deltaLabel: '' },
+    { label: 'Conversion Rate',        value: kpi.conversion,fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.convRate), delta: null, deltaLabel: '' },
+    { label: 'Avg Transaction Value',  value: kpi.atv,       fmt: fmtMoney, spark: daily.map(d => d.atv),      delta: null, deltaLabel: '' },
+    { label: 'Units Per Transaction',  value: kpi.upt,       fmt: v => v.toFixed(2), spark: daily.map(d => d.upt), delta: null, deltaLabel: '' },
+    { label: 'VIC Revenue Share',      value: kpi.vicShare,  fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.vicShare), delta: null, deltaLabel: '' },
+    { label: 'Full-Price Sell-Through',value: kpi.fpRate,    fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.fpRate), delta: null, deltaLabel: '' },
   ];
 
-  el.innerHTML = cards.slice(0, 5).map((c, i) => `
+  const renderCard = (c, i) => `
     <div class="card p-3 flex flex-col justify-between" style="min-height:110px;">
       <div class="text-[10px] uppercase tracking-widest text-muted">${c.label}</div>
       <div class="kpi-value text-2xl mt-1" id="kpi-val-${i}">${c.fmt(c.value)}</div>
@@ -449,23 +547,26 @@ function renderKPIs() {
       </div>
       <div class="spark mt-2 opacity-80">${sparklineSVG(c.spark)}</div>
     </div>
-  `).join('');
+  `;
+
+  row1El.innerHTML = cards.slice(0, 4).map((c, i) => renderCard(c, i)).join('');
+  row2El.innerHTML = cards.slice(4, 7).map((c, i) => renderCard(c, i + 4)).join('');
 }
 
 /* ============================================================
-   DAILY PACING CHART  (line for 3-year readability + dataZoom)
+   DAILY PACING CHART
    ============================================================ */
 function renderDailyChart() {
   const c = chart('chart-daily');
   if (!c) return;
   const rows = getRows('day');
-  const daily = dailySeries(rows);
+  const traffic = getTraffic('day');
+  const daily = dailySeries(rows, traffic);
   const activeBoutiques = state.filters.boutiques.length
     ? DATA.meta.boutiques.filter(b => state.filters.boutiques.includes(b.name))
     : DATA.meta.boutiques;
   const dailyTarget = activeBoutiques.reduce((s, b) => s + b.monthly_target / 30, 0);
 
-  // Auto bucket: if > 400 daily points, show last ~180 days in the zoom window
   const zoomStart = daily.length > 400 ? Math.max(0, 100 - (180 / daily.length) * 100) : 0;
 
   c.setOption({
@@ -552,7 +653,84 @@ function renderResidencyChart() {
 }
 
 /* ============================================================
-   UNIVERSE BAR
+   STORE MIX DONUT (NEW)
+   ============================================================ */
+function renderStoreMixChart() {
+  const c = chart('chart-store-mix');
+  if (!c) return;
+  const rows = getRows();
+  const byB = {};
+  rows.forEach(r => byB[r.b] = (byB[r.b] || 0) + r.rev);
+  const data = Object.entries(byB)
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, value]) => ({ name, value }));
+
+  c.setOption({
+    tooltip: { trigger: 'item', ...tooltipStyle,
+      formatter: (p) => `<b>${p.name}</b><br/>${fmtMoney(p.value)}<br/>${p.percent}%` },
+    legend: { bottom: 0, textStyle: { color: INK, fontSize: 10, fontFamily: 'Inter' } },
+    series: [{
+      type: 'pie', radius: ['42%', '68%'], center: ['50%', '45%'],
+      data,
+      label: {
+        formatter: (p) => p.name.length > 14 ? p.name.slice(0, 12) + '…\n' + p.percent.toFixed(1) + '%' : p.name + '\n' + p.percent.toFixed(1) + '%',
+        fontSize: 10, color: INK, fontFamily: 'Inter',
+      },
+      itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
+      color: [GOLD, INK, '#C9B98F', '#8C6D46'],
+    }],
+    animationDuration: 600,
+  }, true);
+
+  c.off('click');
+  c.on('click', (p) => {
+    const idx = state.filters.boutiques.indexOf(p.name);
+    if (idx >= 0) state.filters.boutiques.splice(idx, 1);
+    else state.filters.boutiques.push(p.name);
+    renderAll();
+  });
+}
+
+/* ============================================================
+   TIER MIX DONUT (NEW)
+   ============================================================ */
+function renderTierMixChart() {
+  const c = chart('chart-tier-mix');
+  if (!c) return;
+  const rows = getRows();
+  const byT = {};
+  rows.forEach(r => byT[r.t] = (byT[r.t] || 0) + r.rev);
+  const tierOrder = ['VVIC', 'VIC', 'Repeat', 'New-to-Brand'];
+  const data = tierOrder
+    .filter(t => byT[t])
+    .map(t => ({ name: t, value: byT[t] }));
+  const colorMap = { 'VVIC': INK, 'VIC': GOLD, 'Repeat': '#C9B98F', 'New-to-Brand': '#8C6D46' };
+
+  c.setOption({
+    tooltip: { trigger: 'item', ...tooltipStyle,
+      formatter: (p) => `<b>${p.name}</b><br/>${fmtMoney(p.value)}<br/>${p.percent}%` },
+    legend: { bottom: 0, textStyle: { color: INK, fontSize: 10, fontFamily: 'Inter' } },
+    series: [{
+      type: 'pie', radius: ['42%', '68%'], center: ['50%', '45%'],
+      data: data.map(d => ({ ...d, itemStyle: { color: colorMap[d.name] } })),
+      label: { formatter: '{b}\n{d}%', fontSize: 10, color: INK, fontFamily: 'Inter' },
+      itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
+    }],
+    animationDuration: 600,
+  }, true);
+
+  c.off('click');
+  c.on('click', (p) => {
+    const idx = state.filters.tiers.indexOf(p.name);
+    if (idx >= 0) state.filters.tiers.splice(idx, 1);
+    else state.filters.tiers.push(p.name);
+    renderAll();
+  });
+}
+
+/* ============================================================
+   UNIVERSE BAR — with % mix labels
    ============================================================ */
 function renderUniverseChart() {
   const c = chart('chart-universe');
@@ -560,12 +738,17 @@ function renderUniverseChart() {
   const rows = getRows('universe');
   const byU = {};
   rows.forEach(r => byU[r.u] = (byU[r.u] || 0) + r.rev);
+  const total = Object.values(byU).reduce((s, v) => s + v, 0);
   const data = Object.entries(byU).sort((a, b) => a[1] - b[1]);
 
   c.setOption({
     tooltip: { trigger: 'axis', ...tooltipStyle, axisPointer: { type: 'shadow' },
-      formatter: (p) => `<b>${p[0].name}</b><br/>${fmtMoney(p[0].value)}` },
-    grid: { left: 140, right: 60, top: 10, bottom: 20 },
+      formatter: (p) => {
+        const val = p[0].value;
+        const pct = total ? (val / total * 100).toFixed(1) : '0';
+        return `<b>${p[0].name}</b><br/>${fmtMoney(val)}<br/>${pct}% of total`;
+      }},
+    grid: { left: 140, right: 110, top: 10, bottom: 20 },
     xAxis: { type: 'value', ...axisStyle,
              axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
     yAxis: { type: 'category', data: data.map(d => d[0]), ...axisStyle },
@@ -575,8 +758,11 @@ function renderUniverseChart() {
         itemStyle: { color: state.cross.universe === d[0] ? INK : GOLD },
       })),
       barMaxWidth: 24,
-      label: { show: true, position: 'right', formatter: p => fmtMoney(p.value),
-               color: INK, fontSize: 11, fontFamily: 'Inter' },
+      label: {
+        show: true, position: 'right',
+        formatter: (p) => `${fmtMoney(p.value)}  ·  ${total ? (p.value / total * 100).toFixed(1) : 0}%`,
+        color: INK, fontSize: 11, fontFamily: 'Inter', fontWeight: 500,
+      },
     }],
     animationDuration: 600,
   }, true);
@@ -625,27 +811,31 @@ function renderChannelChart() {
   const rows = getRows();
   const byCh = {};
   rows.forEach(r => byCh[r.ch] = (byCh[r.ch] || 0) + r.rev);
+  const total = Object.values(byCh).reduce((s, v) => s + v, 0);
   const data = Object.entries(byCh).sort((a, b) => b[1] - a[1]);
 
   c.setOption({
     tooltip: { trigger: 'axis', ...tooltipStyle, axisPointer: { type: 'shadow' },
       formatter: (p) => `<b>${p[0].name}</b><br/>${fmtMoney(p[0].value)}` },
-    grid: { left: 140, right: 60, top: 10, bottom: 20 },
+    grid: { left: 140, right: 110, top: 10, bottom: 20 },
     xAxis: { type: 'value', ...axisStyle,
              axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
     yAxis: { type: 'category', data: data.map(d => d[0]), ...axisStyle },
     series: [{
       type: 'bar', data: data.map(d => d[1]), barMaxWidth: 24,
       itemStyle: { color: GOLD },
-      label: { show: true, position: 'right', formatter: p => fmtMoney(p.value),
-               color: INK, fontSize: 11, fontFamily: 'Inter' },
+      label: {
+        show: true, position: 'right',
+        formatter: (p) => `${fmtMoney(p.value)}  ·  ${total ? (p.value / total * 100).toFixed(1) : 0}%`,
+        color: INK, fontSize: 11, fontFamily: 'Inter',
+      },
     }],
     animationDuration: 600,
   }, true);
 }
 
 /* ============================================================
-   CA LEADERBOARD
+   CA LEADERBOARD — with % of Sales column
    ============================================================ */
 window.toggleAdvisor = (name) => {
   state.cross.advisor = state.cross.advisor === name ? null : name;
@@ -656,6 +846,7 @@ function renderCALeaderboard() {
   const el = document.getElementById('ca-leaderboard');
   if (!el) return;
   const rows = getRows('advisor');
+  const totalRevenue = rows.reduce((s, r) => s + r.rev, 0);
   const byA = {};
   rows.forEach(r => {
     if (!byA[r.a]) byA[r.a] = { b: r.b, rev: 0, tx: 0, units: 0, vicTx: 0 };
@@ -670,9 +861,10 @@ function renderCALeaderboard() {
     atv: d.tx ? d.rev / d.tx : 0,
     upt: d.tx ? d.units / d.tx : 0,
     vicRate: d.tx ? d.vicTx / d.tx * 100 : 0,
+    share: totalRevenue ? (d.rev / totalRevenue * 100) : 0,
   })).sort((a, b) => b.rev - a.rev);
 
-  let html = '<table><thead><tr><th>Advisor</th><th>Boutique</th><th>Transactions</th><th>Revenue</th><th>ATV</th><th>UPT</th><th>VIC Rate</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>Advisor</th><th>Boutique</th><th>Transactions</th><th>Revenue</th><th>Share %</th><th>ATV</th><th>UPT</th><th>VIC Rate</th></tr></thead><tbody>';
   data.forEach(d => {
     const active = state.cross.advisor === d.name;
     html += `<tr class="cursor-pointer" onclick="toggleAdvisor('${d.name}')" style="${active ? 'background:#FAF8F5;' : ''}">
@@ -680,6 +872,7 @@ function renderCALeaderboard() {
       <td>${d.boutique}</td>
       <td class="tabular">${fmtInt(d.tx)}</td>
       <td class="tabular">${fmtMoney(d.rev)}</td>
+      <td class="tabular font-semibold">${d.share.toFixed(1)}%</td>
       <td class="tabular">${fmtMoney(d.atv)}</td>
       <td class="tabular">${d.upt.toFixed(2)}</td>
       <td class="tabular">${d.vicRate.toFixed(1)}%</td>
@@ -809,7 +1002,7 @@ function downloadCSV() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `transactions_${state.filters.dateStart || DATA.meta.date_range.start}_${state.filters.dateEnd || DATA.meta.date_range.end}.csv`;
+  a.download = `transactions_${state.filters.dateStart}_${state.filters.dateEnd}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -824,6 +1017,8 @@ function renderAll() {
     renderKPIs();
     renderDailyChart();
     renderResidencyChart();
+    renderStoreMixChart();
+    renderTierMixChart();
     renderUniverseChart();
   } else if (state.view === 'boutique') {
     renderFunnelChart();
@@ -839,7 +1034,12 @@ function renderAll() {
    ============================================================ */
 function bindEvents() {
   document.getElementById('reset-btn').onclick = () => {
-    state.filters = { boutiques: [], universes: [], tiers: [], dateStart: null, dateEnd: null };
+    state.period = 'Last 30D';
+    state.reportDate = DATA.meta.date_range.end;
+    applyPeriod();
+    state.filters.boutiques = [];
+    state.filters.universes = [];
+    state.filters.tiers = [];
     state.cross = { residency: null, universe: null, advisor: null, day: null };
     state.explorer.page = 1;
     renderAll();
@@ -857,17 +1057,17 @@ function bindEvents() {
 }
 
 /* ============================================================
-   INIT — client-side generation (no fetch, no CORS)
+   INIT
    ============================================================ */
 function init() {
   try {
     DATA = generateData();
-    state.filters.dateStart = DATA.meta.date_range.start;
-    state.filters.dateEnd   = DATA.meta.date_range.end;
+    state.reportDate = DATA.meta.date_range.end;   // '2026-12-15'
+    applyPeriod();
     renderViewTabs();
     bindEvents();
     renderAll();
-    console.log(`✓ Generated ${DATA.transactions.length} transactions + ${DATA.clienteling.length} clienteling records (${DATA.meta.date_range.start} → ${DATA.meta.date_range.end})`);
+    console.log(`✓ Generated ${DATA.transactions.length} transactions + ${DATA.clienteling.length} clienteling + ${DATA.traffic.length} traffic records (${DATA.meta.date_range.start} → ${DATA.meta.date_range.end})`);
   } catch (e) {
     document.body.innerHTML = `<div style="padding:40px;font-family:Inter;color:#A63A3A">
       <h2>Failed to generate data</h2><p>${e.message}</p></div>`;
