@@ -1,6 +1,7 @@
 /* ============================================================
    Maison Lumière · Executive Intelligence
-   State machine + Power BI-style cross-filtering + ECharts
+   Client-side deterministic data generator (2024-01-01 → 2026-12-15)
+   + Power BI-style cross-filtering + ECharts visuals
    ============================================================ */
 
 const GOLD = '#B8924A';
@@ -19,7 +20,148 @@ const state = {
   explorer:{ search: '', sortKey: 'd', sortDir: 'desc', page: 1, pageSize: 15 },
 };
 
-/* ---------- Utility ---------- */
+/* ============================================================
+   DETERMINISTIC PRNG + GENERATOR
+   ============================================================ */
+function mulberry32(seed) {
+  return function () {
+    let t = seed += 0x6D2B79F5;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function generateData() {
+  const rand = mulberry32(42);
+
+  const BOUTIQUES = [
+    { name: 'Macau Galaxy',       monthly_target: 4000000, weight: 1.15 },
+    { name: 'Four Seasons Cotai', monthly_target: 3200000, weight: 0.95 },
+    { name: 'Paris Montaigne',    monthly_target: 4500000, weight: 1.20 },
+    { name: 'Tokyo Ginza',        monthly_target: 2800000, weight: 0.85 },
+  ];
+  const ADVISORS = {
+    'Macau Galaxy':       ['A. Chan', 'M. Wong'],
+    'Four Seasons Cotai': ['L. Cheung', 'T. Ho'],
+    'Paris Montaigne':    ['C. Dubois'],
+    'Tokyo Ginza':        ['H. Tanaka'],
+  };
+  const TIERS     = ['VVIC', 'VIC', 'Repeat', 'New-to-Brand'];
+  const TIER_W    = [0.10, 0.20, 0.45, 0.25];
+  const UNIVERSES = ['High Jewelry', 'Fine Watches', 'Leather Goods', 'RTW', 'Fragrance & Beauty', 'Accessories'];
+  const UNIV_W    = [0.08, 0.12, 0.30, 0.20, 0.18, 0.12];
+  const CATEGORIES = {
+    'High Jewelry':       ['Fine Jewelry'],
+    'Fine Watches':       ['Watches'],
+    'Leather Goods':      ['Handbags', 'Small Leather Goods'],
+    'RTW':                ['Ready-to-Wear'],
+    'Fragrance & Beauty': ['Fragrance', 'Beauty'],
+    'Accessories':        ['Shoes', 'Accessories'],
+  };
+  const RESIDENCIES = ['Local', 'Regional', 'International Tourist'];
+  const RESI_W      = [0.35, 0.30, 0.35];
+  const CHANNELS    = ['Private Salon Appointment', 'Boutique Walk-In', 'Remote Pay-by-Link'];
+  const CHAN_W      = [0.30, 0.55, 0.15];
+  const PRICE_RANGE = {
+    'High Jewelry':       [80000, 500000],
+    'Fine Watches':       [40000, 300000],
+    'Leather Goods':      [8000, 45000],
+    'RTW':                [6000, 35000],
+    'Fragrance & Beauty': [1200, 5500],
+    'Accessories':        [3000, 18000],
+  };
+  const TIER_MULT = { 'VVIC': 1.8, 'VIC': 1.3, 'Repeat': 1.0, 'New-to-Brand': 0.7 };
+  const WD_MULT   = [0.75, 0.75, 0.85, 0.95, 1.15, 1.35, 1.20]; // Sun=0…Sat=6
+  const MO_MULT   = [0, 1.00, 1.15, 0.95, 0.95, 1.00, 0.90, 0.90, 0.90, 0.95, 1.00, 1.05, 1.40];
+  const YR_MULT   = { 2024: 0.88, 2025: 1.00, 2026: 1.12 };
+  const BASE_RATE = 1.3;
+
+  function wpick(weights) {
+    const r = rand();
+    let acc = 0;
+    for (let i = 0; i < weights.length; i++) {
+      acc += weights[i];
+      if (r <= acc) return i;
+    }
+    return weights.length - 1;
+  }
+
+  const START = new Date('2024-01-01T00:00:00Z');
+  const END   = new Date('2026-12-15T00:00:00Z');
+  const transactions = [];
+  const clienteling  = [];
+  let txId = 1, clId = 1;
+
+  const current = new Date(START);
+  while (current <= END) {
+    const d  = current.toISOString().slice(0, 10);
+    const wd = WD_MULT[current.getUTCDay()];
+    const mo = MO_MULT[current.getUTCMonth() + 1];
+    const yr = YR_MULT[current.getUTCFullYear()] || 1.0;
+
+    for (const b of BOUTIQUES) {
+      const baseN = BASE_RATE * b.weight * wd * mo * yr;
+      const n = Math.max(1, Math.floor(baseN * (0.85 + rand() * 0.3)));
+
+      for (let i = 0; i < n; i++) {
+        const tier     = TIERS[wpick(TIER_W)];
+        const universe = UNIVERSES[wpick(UNIV_W)];
+        const catList  = CATEGORIES[universe];
+        const category = catList[Math.floor(rand() * catList.length)];
+        const residency = RESIDENCIES[wpick(RESI_W)];
+        const channel  = CHANNELS[wpick(CHAN_W)];
+        const advList  = ADVISORS[b.name];
+        const advisor  = advList[Math.floor(rand() * advList.length)];
+        const [lo, hi] = PRICE_RANGE[universe];
+        const price    = Math.round((lo + rand() * (hi - lo)) * TIER_MULT[tier] / 100) * 100;
+        const units    = [1, 1, 1, 2, 2, 3][Math.floor(rand() * 6)];
+        const fp       = rand() < 0.88;
+
+        transactions.push({
+          id: `TX-${String(txId++).padStart(5, '0')}`,
+          d, b: b.name, t: tier, r: residency, u: universe,
+          c: category, a: advisor, ch: channel,
+          q: units, p: price, rev: price * units, fp,
+        });
+      }
+
+      const outreach  = 6 + Math.floor(rand() * 11);
+      const bookedBase = Math.max(2, Math.floor(outreach / 3));
+      const booked    = 2 + Math.floor(rand() * bookedBase);
+      const completed = Math.max(1, Math.min(booked, Math.floor(booked * 0.6 + rand() * 2)));
+      const converted = Math.floor(rand() * (completed + 1));
+
+      clienteling.push({
+        id: `CL-${String(clId++).padStart(5, '0')}`,
+        d, b: b.name, t: TIERS[wpick(TIER_W)],
+        out: outreach, bk: booked, cm: completed, cv: converted,
+      });
+    }
+
+    current.setUTCDate(current.getUTCDate() + 1);
+  }
+
+  return {
+    meta: {
+      generated_at: new Date().toISOString().slice(0, 10),
+      date_range: { start: '2024-01-01', end: '2026-12-15' },
+      boutiques: BOUTIQUES,
+      tiers: TIERS,
+      universes: UNIVERSES,
+      residencies: RESIDENCIES,
+      channels: CHANNELS,
+      advisors: ADVISORS,
+      source: 'client-side-generator',
+    },
+    transactions,
+    clienteling,
+  };
+}
+
+/* ============================================================
+   FORMATTERS
+   ============================================================ */
 const fmtMoney = (v) => {
   if (Math.abs(v) >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
   if (Math.abs(v) >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
@@ -28,7 +170,9 @@ const fmtMoney = (v) => {
 const fmtPct = (v, d = 1) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`;
 const fmtInt = (v) => Math.round(v).toLocaleString();
 
-/* ---------- Chart helper ---------- */
+/* ============================================================
+   CHART HELPERS
+   ============================================================ */
 function chart(id) {
   if (CHARTS[id]) return CHARTS[id];
   const dom = document.getElementById(id);
@@ -41,18 +185,20 @@ window.addEventListener('resize', () => Object.values(CHARTS).forEach(c => c.res
 const axisStyle = {
   axisLine: { lineStyle: { color: BORDER } },
   axisTick: { show: false },
-  axisLabel: { color: MUTED, fontSize: 10, fontFamily: 'er' },
+  axisLabel: { color: MUTED, fontSize: 10, fontFamily: 'Inter' },
   splitLine: { lineStyle: { color: BORDER, type: 'dashed' } },
 };
 const tooltipStyle = {
   backgroundColor: '#FFFFFF',
   borderColor: GOLD,
   borderWidth: 1,
-  textStyle: { color: INK, fontFamily: 'er', fontSize: 11 },
+  textStyle: { color: INK, fontFamily: 'Inter', fontSize: 11 },
   extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-radius: 0;',
 };
 
-/* ---------- Filtering ---------- */
+/* ============================================================
+   FILTERING
+   ============================================================ */
 function getRows(excludeCrossKey) {
   let rows = DATA.transactions;
   const f = state.filters;
@@ -81,7 +227,9 @@ function getClienteling(excludeCrossKey) {
   return rows;
 }
 
-/* ---------- Daily series ---------- */
+/* ============================================================
+   DAILY SERIES
+   ============================================================ */
 function dailySeries(rows) {
   const byDay = {};
   rows.forEach(r => {
@@ -105,11 +253,13 @@ function dailySeries(rows) {
   });
 }
 
-/* ---------- KPIs ---------- */
+/* ============================================================
+   KPI COMPUTATION
+   ============================================================ */
 function computeKPI(rows) {
-  const sales = rows.reduce((s, r) => s + r.rev, 0);
-  const units = rows.reduce((s, r) => s + r.q, 0);
-  const tx = rows.length;
+  const sales  = rows.reduce((s, r) => s + r.rev, 0);
+  const units  = rows.reduce((s, r) => s + r.q, 0);
+  const tx     = rows.length;
   const fpUnits = rows.filter(r => r.fp).reduce((s, r) => s + r.q, 0);
   const vicRev = rows.filter(r => r.t === 'VVIC' || r.t === 'VIC').reduce((s, r) => s + r.rev, 0);
   const fpRate = units ? fpUnits / units * 100 : 0;
@@ -129,7 +279,9 @@ function computeKPI(rows) {
            fpRate, vicShare, target, targetPct };
 }
 
-/* ---------- Sparkline ---------- */
+/* ============================================================
+   SPARKLINE
+   ============================================================ */
 function sparklineSVG(values, color = GOLD) {
   if (!values || values.length < 2) return '';
   const w = 100, h = 26;
@@ -139,27 +291,13 @@ function sparklineSVG(values, color = GOLD) {
     `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)}`
   ).join(' ');
   return `<svg class="w-full h-6" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-    <polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" pos="${pts}" />
+    <polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
   </svg>`;
 }
 
-/* ---------- Count-up animation ---------- */
-function animateValue(el, newValue, formatter) {
-  if (!el) return;
-  const old = parseFloat(el.dataset.v || '0');
-  if (Math.abs(newValue - old) < 0.01) { el.textContent = formatter(newValue); return; }
-  el.dataset.v = newValue;
-  const t0 = performance.now(), dur = 500;
-  function tick(now) {
-    const t = Math.min((now - t0) / dur, 1);
-    const eased = 1 - Math.pow(1 - t, 3);
-    el.textContent = formatter(old + (newValue - old) * eased);
-    if (t < 1) requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-}
-
-/* ---------- Render slicer bar ---------- */
+/* ============================================================
+   SLICER BAR
+   ============================================================ */
 function renderSlicerBar() {
   const bar = document.getElementById('slicer-bar');
   if (!bar) return;
@@ -184,7 +322,7 @@ function renderSlicerBar() {
     </div>
   `;
 
-  const renderPills = (id, options, selection, key) => {
+  const renderPills = (id, options, selection) => {
     const c = document.getElementById(id);
     if (!c) return;
     c.innerHTML = '';
@@ -209,11 +347,17 @@ function renderSlicerBar() {
   const endEl   = document.getElementById('sl-date-end');
   startEl.value = state.filters.dateStart || DATA.meta.date_range.start;
   endEl.value   = state.filters.dateEnd   || DATA.meta.date_range.end;
+  startEl.min = DATA.meta.date_range.start;
+  startEl.max = DATA.meta.date_range.end;
+  endEl.min   = DATA.meta.date_range.start;
+  endEl.max   = DATA.meta.date_range.end;
   startEl.onchange = (e) => { state.filters.dateStart = e.target.value; renderAll(); };
-  endEl.onchange   = (e) => { state.filters.dateEnd = e.target.value; renderAll(); };
+  endEl.onchange   = (e) => { state.filters.dateEnd   = e.target.value; renderAll(); };
 }
 
-/* ---------- View tabs ---------- */
+/* ============================================================
+   VIEW TABS
+   ============================================================ */
 function renderViewTabs() {
   const nav = document.getElementById('view-tabs');
   if (!nav) return;
@@ -242,7 +386,9 @@ function switchView(view) {
   }, 50);
 }
 
-/* ---------- Insights banner ---------- */
+/* ============================================================
+   INSIGHTS BANNER
+   ============================================================ */
 function renderInsights() {
   const el = document.getElementById('exec-insights');
   if (!el) return;
@@ -270,12 +416,14 @@ function renderInsights() {
     <span class="font-semibold">${topB[0]} is pacing ${pace >= 0 ? '+' : ''}${pace.toFixed(1)}% ${paceWord} target</span>,
     driven by <span class="delta-pos">${topT[0]}</span> clients
     and <strong>${topU[0]}</strong> (${(topU[1] / kpi.sales * 100).toFixed(1)}% of revenue).
-    Net sales reached <strong>${fmtMoney(kpi.sales)}</strong> across ${fmt(kpi.tx)} transactions,
+    Net sales reached <strong>${fmtMoney(kpi.sales)}</strong> across ${fmtInt(kpi.tx)} transactions,
     with <span class="${paceClass}">${fmtPct(kpi.targetPct - 100)}</span> vs. target.
   `;
 }
 
-/* ---------- KPI cards ---------- */
+/* ============================================================
+   KPI CARDS
+   ============================================================ */
 function renderKPIs() {
   const el = document.getElementById('exec-kpis');
   if (!el) return;
@@ -284,19 +432,18 @@ function renderKPIs() {
   const daily = dailySeries(rows);
 
   const cards = [
-    { label: 'MTD Net Sales',    value: kpi.sales,     fmt: fmtMoney, spark: daily.map(d => d.sales),    delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
-    { label: 'Target Achievement', value: kpi.targetPct, fmt: v => `${v.toFixed(1)}%`, spark: daily.map((_, i) => i), delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
-    { label: 'Average Transaction Value', value: kpi.atv, fmt: fmtMoney, spark: daily.map(d => d.atv),  delta: null, deltaLabel: '' },
-    { label: 'Units Per Transaction', value: kpi.upt,    fmt: v => v.toFixed(2), spark: daily.map(d => d.upt), delta: null, deltaLabel: '' },
-    { label: 'VIC Revenue Share',  value: kpi.vicShare, fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.vicShare), delta: null, deltaLabel: '' },
+    { label: 'Net Sales',            value: kpi.sales,     fmt: fmtMoney, spark: daily.map(d => d.sales),    delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
+    { label: 'Target Achievement',   value: kpi.targetPct, fmt: v => `${v.toFixed(1)}%`, spark: daily.map((_, i) => i), delta: kpi.targetPct - 100, deltaLabel: 'vs. target' },
+    { label: 'Avg Transaction Value', value: kpi.atv,      fmt: fmtMoney, spark: daily.map(d => d.atv),   delta: null, deltaLabel: '' },
+    { label: 'Units Per Transaction', value: kpi.upt,      fmt: v => v.toFixed(2), spark: daily.map(d => d.upt), delta: null, deltaLabel: '' },
+    { label: 'VIC Revenue Share',    value: kpi.vicShare,  fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.vicShare), delta: null, deltaLabel: '' },
     { label: 'Full-Price Sell-Through', value: kpi.fpRate, fmt: v => `${v.toFixed(1)}%`, spark: daily.map(d => d.fpRate), delta: null, deltaLabel: '' },
   ];
 
-  // Render 5 cards in a row (first 5)
   el.innerHTML = cards.slice(0, 5).map((c, i) => `
     <div class="card p-3 flex flex-col justify-between" style="min-height:110px;">
       <div class="text-[10px] uppercase tracking-widest text-muted">${c.label}</div>
-      <div class="kpi-value text-2xl mt-1" id="kpi-val-${i}" data-v="${c.value}">${c.fmt(c.value)}</div>
+      <div class="kpi-value text-2xl mt-1" id="kpi-val-${i}">${c.fmt(c.value)}</div>
       <div class="text-[10px] mt-1 ${c.delta !== null ? (c.delta >= 0 ? 'delta-pos' : 'delta-neg') : 'text-muted'}">
         ${c.delta !== null ? `${c.delta >= 0 ? '▲' : '▼'} ${Math.abs(c.delta).toFixed(1)}% ${c.deltaLabel}` : c.deltaLabel || '&nbsp;'}
       </div>
@@ -305,7 +452,9 @@ function renderKPIs() {
   `).join('');
 }
 
-/* ---------- Daily combo chart ---------- */
+/* ============================================================
+   DAILY PACING CHART  (line for 3-year readability + dataZoom)
+   ============================================================ */
 function renderDailyChart() {
   const c = chart('chart-daily');
   if (!c) return;
@@ -315,6 +464,9 @@ function renderDailyChart() {
     ? DATA.meta.boutiques.filter(b => state.filters.boutiques.includes(b.name))
     : DATA.meta.boutiques;
   const dailyTarget = activeBoutiques.reduce((s, b) => s + b.monthly_target / 30, 0);
+
+  // Auto bucket: if > 400 daily points, show last ~180 days in the zoom window
+  const zoomStart = daily.length > 400 ? Math.max(0, 100 - (180 / daily.length) * 100) : 0;
 
   c.setOption({
     tooltip: { trigger: 'axis', ...tooltipStyle,
@@ -328,15 +480,28 @@ function renderDailyChart() {
           Target: <b>${fmtMoney(target)}</b><br/>
           Gap: <span style="color:${gap >= 0 ? SAGE : NEG};font-weight:600">${gap >= 0 ? '+' : ''}${fmtMoney(gap)}</span>`;
       }},
-    grid: { left: 55, right: 20, top: 15, bottom: 40 },
-    xAxis: { type: 'category', data: daily.map(d => d.date.slice(5)), ...axisStyle },
-    yAxis: { type: 'value', axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) }, ...axisStyle },
+    grid: { left: 55, right: 20, top: 15, bottom: 55 },
+    xAxis: { type: 'category', data: daily.map(d => d.date.slice(5)), ...axisStyle,
+             axisLabel: { ...axisStyle.axisLabel, hideOverlap: true } },
+    yAxis: { type: 'value', ...axisStyle,
+             axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
+    dataZoom: [
+      { type: 'inside', start: zoomStart, end: 100 },
+      { type: 'slider', start: zoomStart, end: 100, height: 22, bottom: 8,
+        borderColor: BORDER, fillerColor: 'rgba(184,146,74,0.15)',
+        handleStyle: { color: GOLD }, textStyle: { color: MUTED, fontSize: 10 } },
+    ],
     series: [
-      { name: 'Sales', type: 'bar',
-        data: daily.map(d => ({ value: d.sales, itemStyle: { color: d.date === state.cross.day ? INK : GOLD } })),
-        barMaxWidth: 22, itemStyle: { color: GOLD } },
-      { name: 'Target', type: 'line', data: daily.map(() => dailyTarget),
-        lineStyle: { color: INK, type: 'dashed', width: 1.5 }, symbol: 'none' },
+      { name: 'Sales', type: 'line', smooth: false,
+        data: daily.map(d => d.sales),
+        lineStyle: { color: GOLD, width: 1.8 },
+        areaStyle: { color: 'rgba(184,146,74,0.12)' },
+        symbol: 'circle', symbolSize: 4, showSymbol: false,
+        emphasis: { itemStyle: { color: INK, borderColor: GOLD, borderWidth: 2 } } },
+      { name: 'Target', type: 'line',
+        data: daily.map(() => dailyTarget),
+        lineStyle: { color: INK, type: 'dashed', width: 1.3 },
+        symbol: 'none' },
     ],
     animationDuration: 600,
   }, true);
@@ -352,7 +517,9 @@ function renderDailyChart() {
   });
 }
 
-/* ---------- Residency donut ---------- */
+/* ============================================================
+   RESIDENCY DONUT
+   ============================================================ */
 function renderResidencyChart() {
   const c = chart('chart-residency');
   if (!c) return;
@@ -366,11 +533,11 @@ function renderResidencyChart() {
   c.setOption({
     tooltip: { trigger: 'item', ...tooltipStyle,
       formatter: (p) => `<b>${p.name}</b><br/>${fmtMoney(p.value)}<br/>${p.percent}%` },
-    legend: { bottom: 0, textStyle: { color: INK, fontSize: 11, fontFamily: 'er' } },
+    legend: { bottom: 0, textStyle: { color: INK, fontSize: 11, fontFamily: 'Inter' } },
     series: [{
       type: 'pie', radius: ['42%', '68%'], center: ['50%', '45%'],
       data,
-      label: { formatter: '{b}\n{d}%', fontSize: 11, color: INK, fontFamily: 'er' },
+      label: { formatter: '{b}\n{d}%', fontSize: 11, color: INK, fontFamily: 'Inter' },
       itemStyle: { borderColor: '#FFFFFF', borderWidth: 2 },
       color: [GOLD, INK, '#C9B98F'],
     }],
@@ -384,7 +551,9 @@ function renderResidencyChart() {
   });
 }
 
-/* ---------- Universe horizontal bar ---------- */
+/* ============================================================
+   UNIVERSE BAR
+   ============================================================ */
 function renderUniverseChart() {
   const c = chart('chart-universe');
   if (!c) return;
@@ -394,19 +563,20 @@ function renderUniverseChart() {
   const data = Object.entries(byU).sort((a, b) => a[1] - b[1]);
 
   c.setOption({
-    tooltip: { trigger: 'axis', ...tooltipStyle, axisPoer: { type: 'shadow' },
+    tooltip: { trigger: 'axis', ...tooltipStyle, axisPointer: { type: 'shadow' },
       formatter: (p) => `<b>${p[0].name}</b><br/>${fmtMoney(p[0].value)}` },
     grid: { left: 140, right: 60, top: 10, bottom: 20 },
-    xAxis: { type: 'value', ...axisStyle, axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
+    xAxis: { type: 'value', ...axisStyle,
+             axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
     yAxis: { type: 'category', data: data.map(d => d[0]), ...axisStyle },
     series: [{
       type: 'bar', data: data.map(d => ({
         value: d[1],
-        itemStyle: { color: state.cross.universe === d[0] ? INK : GOLD }
+        itemStyle: { color: state.cross.universe === d[0] ? INK : GOLD },
       })),
       barMaxWidth: 24,
       label: { show: true, position: 'right', formatter: p => fmtMoney(p.value),
-               color: INK, fontSize: 11, fontFamily: 'er' },
+               color: INK, fontSize: 11, fontFamily: 'Inter' },
     }],
     animationDuration: 600,
   }, true);
@@ -418,16 +588,18 @@ function renderUniverseChart() {
   });
 }
 
-/* ---------- Funnel ---------- */
+/* ============================================================
+   FUNNEL
+   ============================================================ */
 function renderFunnelChart() {
   const c = chart('chart-funnel');
   if (!c) return;
   const cl = getClienteling();
   const stages = [
-    { name: 'Outreach Sent',    value: cl.reduce((s, r) => s + r.out, 0), color: GOLD },
-    { name: 'Appoments',     value: cl.reduce((s, r) => s + r.bk, 0),  color: '#C9A85C' },
-    { name: 'Completed',        value: cl.reduce((s, r) => s + r.cm, 0),  color: '#8F7A4A' },
-    { name: 'Converted',        value: cl.reduce((s, r) => s + r.cv, 0),  color: INK },
+    { name: 'Outreach Sent', value: cl.reduce((s, r) => s + r.out, 0), color: GOLD },
+    { name: 'Appointments',  value: cl.reduce((s, r) => s + r.bk, 0),  color: '#C9A85C' },
+    { name: 'Completed',     value: cl.reduce((s, r) => s + r.cm, 0),  color: '#8F7A4A' },
+    { name: 'Converted',     value: cl.reduce((s, r) => s + r.cv, 0),  color: INK },
   ];
 
   c.setOption({
@@ -437,14 +609,16 @@ function renderFunnelChart() {
       width: '80%', minSize: '30%', maxSize: '100%',
       sort: 'descending', gap: 4,
       label: { show: true, position: 'inside', fontSize: 11, color: '#FFFFFF',
-               fontFamily: 'er', formatter: p => `${p.name}\n${p.value}` },
+               fontFamily: 'Inter', formatter: p => `${p.name}\n${p.value}` },
       data: stages.map(s => ({ name: s.name, value: s.value, itemStyle: { color: s.color } })),
     }],
     animationDuration: 600,
   }, true);
 }
 
-/* ---------- Channel breakdown ---------- */
+/* ============================================================
+   CHANNEL BREAKDOWN
+   ============================================================ */
 function renderChannelChart() {
   const c = chart('chart-channel');
   if (!c) return;
@@ -454,22 +628,25 @@ function renderChannelChart() {
   const data = Object.entries(byCh).sort((a, b) => b[1] - a[1]);
 
   c.setOption({
-    tooltip: { trigger: 'axis', ...tooltipStyle, axisPoer: { type: 'shadow' },
+    tooltip: { trigger: 'axis', ...tooltipStyle, axisPointer: { type: 'shadow' },
       formatter: (p) => `<b>${p[0].name}</b><br/>${fmtMoney(p[0].value)}` },
     grid: { left: 140, right: 60, top: 10, bottom: 20 },
-    xAxis: { type: 'value', ...axisStyle, axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
+    xAxis: { type: 'value', ...axisStyle,
+             axisLabel: { ...axisStyle.axisLabel, formatter: v => fmtMoney(v) } },
     yAxis: { type: 'category', data: data.map(d => d[0]), ...axisStyle },
     series: [{
       type: 'bar', data: data.map(d => d[1]), barMaxWidth: 24,
       itemStyle: { color: GOLD },
       label: { show: true, position: 'right', formatter: p => fmtMoney(p.value),
-               color: INK, fontSize: 11, fontFamily: 'er' },
+               color: INK, fontSize: 11, fontFamily: 'Inter' },
     }],
     animationDuration: 600,
   }, true);
 }
 
-/* ---------- CA Leaderboard ---------- */
+/* ============================================================
+   CA LEADERBOARD
+   ============================================================ */
 window.toggleAdvisor = (name) => {
   state.cross.advisor = state.cross.advisor === name ? null : name;
   renderAll();
@@ -498,7 +675,7 @@ function renderCALeaderboard() {
   let html = '<table><thead><tr><th>Advisor</th><th>Boutique</th><th>Transactions</th><th>Revenue</th><th>ATV</th><th>UPT</th><th>VIC Rate</th></tr></thead><tbody>';
   data.forEach(d => {
     const active = state.cross.advisor === d.name;
-    html += `<tr class="cursor-poer" onclick="toggleAdvisor('${d.name}')" style="${active ? 'background:#FAF8F5;' : ''}">
+    html += `<tr class="cursor-pointer" onclick="toggleAdvisor('${d.name}')" style="${active ? 'background:#FAF8F5;' : ''}">
       <td class="font-medium">${d.name}${active ? ' <span class="text-gold">●</span>' : ''}</td>
       <td>${d.boutique}</td>
       <td class="tabular">${fmtInt(d.tx)}</td>
@@ -512,7 +689,9 @@ function renderCALeaderboard() {
   el.innerHTML = html;
 }
 
-/* ---------- Data Explorer ---------- */
+/* ============================================================
+   DATA EXPLORER
+   ============================================================ */
 window.sortExplorer = (key) => {
   if (state.explorer.sortKey === key) {
     state.explorer.sortDir = state.explorer.sortDir === 'asc' ? 'desc' : 'asc';
@@ -535,7 +714,8 @@ function renderExplorerTable() {
   const search = state.explorer.search.toLowerCase();
   let filtered = rows.filter(r => {
     if (!search) return true;
-    return [r.id, r.d, r.b, r.t, r.r, r.u, r.c, r.a, r.ch].some(v => String(v).toLowerCase().includes(search));
+    return [r.id, r.d, r.b, r.t, r.r, r.u, r.c, r.a, r.ch]
+      .some(v => String(v).toLowerCase().includes(search));
   });
 
   const k = state.explorer.sortKey;
@@ -554,18 +734,18 @@ function renderExplorerTable() {
   const pageRows = filtered.slice(start, start + ps);
 
   const cols = [
-    { key: 'id', label: 'ID' },
-    { key: 'd',  label: 'Date' },
-    { key: 'b',  label: 'Boutique' },
-    { key: 't',  label: 'Tier' },
-    { key: 'r',  label: 'Residency' },
-    { key: 'u',  label: 'Universe' },
-    { key: 'c',  label: 'Category' },
-    { key: 'a',  label: 'Advisor' },
-    { key: 'ch', label: 'Channel' },
-    { key: 'q',  label: 'Units' },
-    { key: 'rev',label: 'Revenue' },
-    { key: 'fp', label: 'Full Price' },
+    { key: 'id',  label: 'ID' },
+    { key: 'd',   label: 'Date' },
+    { key: 'b',   label: 'Boutique' },
+    { key: 't',   label: 'Tier' },
+    { key: 'r',   label: 'Residency' },
+    { key: 'u',   label: 'Universe' },
+    { key: 'c',   label: 'Category' },
+    { key: 'a',   label: 'Advisor' },
+    { key: 'ch',  label: 'Channel' },
+    { key: 'q',   label: 'Units' },
+    { key: 'rev', label: 'Revenue' },
+    { key: 'fp',  label: 'Full Price' },
   ];
 
   let html = '<table><thead><tr>';
@@ -595,7 +775,7 @@ function renderExplorerTable() {
 
   const pag = document.getElementById('explorer-pagination');
   if (pag) {
-    let phtml = `<span class="text-muted">Showing ${start + 1}–${Math.min(start + ps, total)} of ${total}</span>`;
+    let phtml = `<span class="text-muted">Showing ${start + 1}–${Math.min(start + ps, total)} of ${fmtInt(total)}</span>`;
     if (totalPages > 1) {
       phtml += '<div class="flex gap-1">';
       if (state.explorer.page > 1) phtml += `<button class="pill" onclick="goToPage(${state.explorer.page - 1})">‹</button>`;
@@ -609,7 +789,9 @@ function renderExplorerTable() {
   }
 }
 
-/* ---------- CSV export ---------- */
+/* ============================================================
+   CSV EXPORT
+   ============================================================ */
 function downloadCSV() {
   const rows = getRows();
   if (!rows.length) return;
@@ -618,7 +800,8 @@ function downloadCSV() {
   rows.forEach(r => {
     csv += headers.map(h => {
       const v = r[h];
-      if (typeof v === 'string' && (v.includes(',') || v.includes('"'))) return `"${v.replace(/"/g, '""')}"`;
+      if (typeof v === 'string' && (v.includes(',') || v.includes('"')))
+        return `"${v.replace(/"/g, '""')}"`;
       return v;
     }).join(',') + '\n';
   });
@@ -631,7 +814,9 @@ function downloadCSV() {
   URL.revokeObjectURL(url);
 }
 
-/* ---------- Orchestrator ---------- */
+/* ============================================================
+   ORCHESTRATOR
+   ============================================================ */
 function renderAll() {
   renderSlicerBar();
   if (state.view === 'executive') {
@@ -649,7 +834,9 @@ function renderAll() {
   }
 }
 
-/* ---------- Bind events ---------- */
+/* ============================================================
+   EVENTS
+   ============================================================ */
 function bindEvents() {
   document.getElementById('reset-btn').onclick = () => {
     state.filters = { boutiques: [], universes: [], tiers: [], dateStart: null, dateEnd: null };
@@ -669,23 +856,22 @@ function bindEvents() {
   if (dlEl) dlEl.onclick = downloadCSV;
 }
 
-/* ---------- Init ---------- */
-async function init() {
+/* ============================================================
+   INIT — client-side generation (no fetch, no CORS)
+   ============================================================ */
+function init() {
   try {
-    const r = await fetch('data.json');
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    DATA = await r.json();
-const defaultRange = DATA.meta.default_range || DATA.meta.date_range;
-state.filters.dateStart = defaultRange.start;
-state.filters.dateEnd = defaultRange.end;
+    DATA = generateData();
+    state.filters.dateStart = DATA.meta.date_range.start;
+    state.filters.dateEnd   = DATA.meta.date_range.end;
     renderViewTabs();
     bindEvents();
     renderAll();
+    console.log(`✓ Generated ${DATA.transactions.length} transactions + ${DATA.clienteling.length} clienteling records (${DATA.meta.date_range.start} → ${DATA.meta.date_range.end})`);
   } catch (e) {
     document.body.innerHTML = `<div style="padding:40px;font-family:Inter;color:#A63A3A">
-      <h2>Failed to load data.json</h2><p>${e.message}</p>
-      <p>If you opened index.html directly via file://, the browser blocks fetch. Use GitHub Pages or a local HTTP server.</p>
-    </div>`;
+      <h2>Failed to generate data</h2><p>${e.message}</p></div>`;
+    console.error(e);
   }
 }
 document.addEventListener('DOMContentLoaded', init);
