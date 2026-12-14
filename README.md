@@ -14,15 +14,9 @@ A Power BI–style interactive dashboard for luxury retail, built on static HTML
 - `data.json` — synthetic dataset
 - `generate_data.py` — regenerate `data.json` (240 records across 30 days)
 
-## Regenerate data
-```bash
-python generate_data.py
-
-
-
 ---
 
-## 7. GitHub Pages Deployment — 6 Steps
+## GitHub Pages Deployment — 6 Steps
 
 ### Step 1 — Create the repo
 1. Go to **https://github.com/new**
@@ -82,3 +76,8 @@ Click the URL. The dashboard should load with:
 ## One-Line Architecture Recap
 
 **Static HTML + Tailwind CDN + ECharts CDN + `fetch('data.json')` → in-memory state machine with per-visual cross-filter exclusion (`getRows(excludeKey)`) → 5 animated KPI cards + 6 ECharts visuals + 3 view switcher + searchable sortable paginated explorer + CSV export → deployed on GitHub Pages in under 2 minutes.**
+
+
+## Regenerate data
+```bash
+python generate_data.py
